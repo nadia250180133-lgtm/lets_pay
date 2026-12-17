@@ -331,9 +331,24 @@ class _ChangePinNewPageState extends State<ChangePinNewPage> {
   Future<void> _handleSavePin() async {
     if (_currentPin.length != 5) return;
 
-    // Simpan PIN baru ke penyimpanan data akun pengguna secara permanen
-    await AuthService.updateUserPin(_currentPin);
+    // Simpan PIN baru ke database website secara permanen
+    final isSaved = await AuthService.updateUserPin(_currentPin);
     if (!mounted) return;
+
+    if (!isSaved) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            AuthService.lastErrorMessage ??
+                'Gagal menyimpan PIN baru ke server. Silakan coba lagi.',
+          ),
+          backgroundColor: Colors.redAccent,
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+      return;
+    }
 
     // Pindah ke Halaman PIN Berhasil Diganti
     Navigator.pushReplacement(

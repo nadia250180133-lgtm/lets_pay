@@ -1,0 +1,267 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — LET'S PAY (Cloud Firestore)
+// ===============================================================
+//
+// This security rules file assumes the following data structures:
+//
+// 1. Collection: users
+//    Document ID: {uid} (must match Firebase Auth request.auth.uid)
+//    Fields:
+//      - uid: string (required, immutable, must equal {uid})
+//      - name: string (required, 1..100 chars)
+//      - nik: string (required, 0..32 chars)
+//      - email: string (required, immutable, valid email format, <= 254 chars)
+//      - phone: string (required, 0..20 chars)
+//      - pin: string (required, 4..128 chars)
+//      - accountNumber: string (required, 1..32 chars)
+//      - balance: number (required, int or float, 0..1000000000000)
+//      - fcmToken: string | null (optional, <= 512 chars when string)
+//      - createdAt: timestamp (required, immutable)
+//      - updatedAt: timestamp (required)
+//
+// 2. Subcollection: users/{uid}/transactions
+//    Document ID: {trxId}
+//    Access: Owner read & create only; immutable ledger (update/delete forbidden)
+//    Fields:
+//      - transactionType: string (required, 1..64 chars)
+//      - provider: string (required, 1..100 chars)
+//      - recipientName: string (required, 1..120 chars)
+//      - accountNumber: string (required, 1..64 chars)
+//      - sourceAccountName: string (required, 1..100 chars)
+//      - sourceBank: string (required, 1..64 chars)
+//      - sourceAccountNumber: string (required, 1..64 chars)
+//      - amount: number (required, >= 0, <= 1000000000000)
+//      - adminFee: number (required, >= 0, <= 1000000000)
+//      - totalAmount: number (required, >= 0, <= 1001000000000)
+//      - receiptNumber: string (required, 1..64 chars)
+//      - transactionNumber: string (required, 1..64 chars)
+//      - terminalId: string (required, 1..64 chars)
+//      - dateTime: timestamp | string (required, <= 64 chars if string)
+//      - createdAt: timestamp (required)
+//
+// 3. Subcollection: users/{uid}/notifications
+//    Document ID: {notifId}
+//    Access: Owner read, create, update, delete
+//    Fields:
+//      - id: string (required, immutable, 1..128 chars)
+//      - title: string (required, 1..200 chars)
+//      - description: string (required, 1..1000 chars)
+//      - category: string (required, 1..50 chars)
+//      - transactionType: string | null (optional, <= 50 chars when string)
+//      - amount: number | null (optional, >= 0, <= 1000000000000 when number)
+//      - recipient: string | null (optional, <= 120 chars when string)
+//      - timestamp: timestamp | string (required, <= 64 chars if string)
+//      - isRead: bool (required)
+//
+// 4. Collection: promos
+//    Document ID: {promoId}
+//    Access: Read-only (get, list) for authenticated users; client writes forbidden
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if authenticated user owns the target userId path
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Verify UID hasn't been tampered with on create
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == request.auth.uid;
+    }
+
+    // Ensure UID field is not modified on update
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        !('uid' in resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    // Validate required fields exist in resulting document
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate resulting document contains only allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate immutable fields did not change on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate string length bounds
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string &&
+        val.size() >= minLen &&
+        val.size() <= maxLen;
+    }
+
+    // Validate optional string or null value
+    function isOptionalStringOrNull(data, field, maxLen) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    // Validate email format
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() <= 254 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // Validate non-negative number (int or float) within upper bound
+    function isValidNonNegativeAmount(val, maxAmount) {
+      return val is number && val >= 0 && val <= maxAmount;
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidUser(data, uid) {
+      return hasRequiredFields([
+          'uid', 'name', 'nik', 'email', 'phone', 'pin',
+          'accountNumber', 'balance', 'createdAt', 'updatedAt'
+        ]) &&
+        hasOnlyAllowedFields([
+          'uid', 'name', 'nik', 'email', 'phone', 'pin',
+          'accountNumber', 'balance', 'fcmToken', 'createdAt', 'updatedAt'
+        ]) &&
+        data.uid is string && data.uid == uid &&
+        isBoundedString(data.name, 1, 100) &&
+        isBoundedString(data.nik, 0, 32) &&
+        isValidEmail(data.email) &&
+        isBoundedString(data.phone, 0, 20) &&
+        isBoundedString(data.pin, 4, 128) &&
+        isBoundedString(data.accountNumber, 1, 32) &&
+        isValidNonNegativeAmount(data.balance, 1000000000000) &&
+        isOptionalStringOrNull(data, 'fcmToken', 512) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data) {
+      return hasRequiredFields([
+          'transactionType', 'provider', 'recipientName', 'accountNumber',
+          'sourceAccountName', 'sourceBank', 'sourceAccountNumber',
+          'amount', 'adminFee', 'totalAmount',
+          'receiptNumber', 'transactionNumber', 'terminalId',
+          'dateTime', 'createdAt'
+        ]) &&
+        hasOnlyAllowedFields([
+          'transactionType', 'provider', 'recipientName', 'accountNumber',
+          'sourceAccountName', 'sourceBank', 'sourceAccountNumber',
+          'amount', 'adminFee', 'totalAmount',
+          'receiptNumber', 'transactionNumber', 'terminalId',
+          'dateTime', 'createdAt'
+        ]) &&
+        isBoundedString(data.transactionType, 1, 64) &&
+        isBoundedString(data.provider, 1, 100) &&
+        isBoundedString(data.recipientName, 1, 120) &&
+        isBoundedString(data.accountNumber, 1, 64) &&
+        isBoundedString(data.sourceAccountName, 1, 100) &&
+        isBoundedString(data.sourceBank, 1, 64) &&
+        isBoundedString(data.sourceAccountNumber, 1, 64) &&
+        isValidNonNegativeAmount(data.amount, 1000000000000) &&
+        isValidNonNegativeAmount(data.adminFee, 1000000000) &&
+        isValidNonNegativeAmount(data.totalAmount, 1001000000000) &&
+        isBoundedString(data.receiptNumber, 1, 64) &&
+        isBoundedString(data.transactionNumber, 1, 64) &&
+        isBoundedString(data.terminalId, 1, 64) &&
+        (data.dateTime is timestamp || isBoundedString(data.dateTime, 1, 64)) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return hasRequiredFields([
+          'id', 'title', 'description', 'category', 'timestamp', 'isRead'
+        ]) &&
+        hasOnlyAllowedFields([
+          'id', 'title', 'description', 'category',
+          'transactionType', 'amount', 'recipient', 'timestamp', 'isRead'
+        ]) &&
+        isBoundedString(data.id, 1, 128) &&
+        isBoundedString(data.title, 1, 200) &&
+        isBoundedString(data.description, 1, 1000) &&
+        isBoundedString(data.category, 1, 50) &&
+        isOptionalStringOrNull(data, 'transactionType', 50) &&
+        (!('amount' in data) || data.amount == null || isValidNonNegativeAmount(data.amount, 1000000000000)) &&
+        isOptionalStringOrNull(data, 'recipient', 120) &&
+        (data.timestamp is timestamp || isBoundedString(data.timestamp, 1, 64)) &&
+        data.isRead is bool;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. User profiles & wallet balances (owner-only, strict schema)
+    match /users/{uid} {
+      allow read: if isOwner(uid);
+
+      allow create: if isOwner(uid) &&
+        uidUnchanged() &&
+        isValidUser(request.resource.data, uid);
+
+      allow update: if isOwner(uid) &&
+        uidNotModified() &&
+        areImmutableFieldsUnchanged(['uid', 'email', 'createdAt']) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'pin', 'balance', 'fcmToken', 'name', 'phone', 'nik', 'accountNumber', 'updatedAt'
+        ]) &&
+        isValidUser(request.resource.data, uid);
+
+      allow delete: if false;
+
+      // 2. User transactions (owner read & create only; immutable ledger)
+      match /transactions/{trxId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidTransaction(request.resource.data);
+        allow update, delete: if false;
+      }
+
+      // 3. User notifications (owner full CRUD with schema validation)
+      match /notifications/{notifId} {
+        allow read: if isOwner(uid);
+
+        allow create: if isOwner(uid) &&
+          isValidNotification(request.resource.data);
+
+        allow update: if isOwner(uid) &&
+          areImmutableFieldsUnchanged(['id']) &&
+          isValidNotification(request.resource.data);
+
+        allow delete: if isOwner(uid);
+      }
+    }
+
+    // 4. Promotions (authenticated read-only; no client writes)
+    match /promos/{promoId} {
+      allow get, list: if isAuthenticated();
+      allow create, update, delete: if false;
+    }
+
+    // 5. Default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

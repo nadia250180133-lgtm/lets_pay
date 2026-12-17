@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../services/api_service.dart';
 import 'login_page.dart';
 import 'pin_confirmation_page.dart';
 
@@ -137,18 +138,38 @@ class _TransferPageState extends State<TransferPage> {
     }
 
     if (text.length >= 8) {
-      if (_knownUsers.containsKey(text)) {
+      if (_transferMode == 'sesama') {
+        _lookupRecipientFromServer(text);
+      } else if (_knownUsers.containsKey(text)) {
         setState(() => _detectedRecipientName = _knownUsers[text]);
       } else {
-        int hash = text.hashCode.abs() % 4;
-        List<String> randomNames = ['Surya Insomnia', 'Budi Santoso', 'Siti Rahma', 'Dimas Pratama'];
-        setState(() {
-          _knownUsers[text] = randomNames[hash];
-          _detectedRecipientName = randomNames[hash];
-        });
+        setState(() => _detectedRecipientName = 'Penerima Bank');
       }
     } else {
       setState(() => _detectedRecipientName = null);
+    }
+  }
+
+  Future<void> _lookupRecipientFromServer(String accountNumber) async {
+    final apiRes = await ApiService.lookupAccount(accountNumber);
+    if (!mounted || _targetAccountController.text.trim() != accountNumber) {
+      return;
+    }
+    if (apiRes.reachable && apiRes.success && apiRes.data['data'] is Map<String, dynamic>) {
+      final data = apiRes.data['data'] as Map<String, dynamic>;
+      final name = data['name']?.toString();
+      if (name != null && name.isNotEmpty) {
+        setState(() {
+          _knownUsers[accountNumber] = name;
+          _detectedRecipientName = name;
+        });
+        return;
+      }
+    }
+    if (_knownUsers.containsKey(accountNumber)) {
+      setState(() => _detectedRecipientName = _knownUsers[accountNumber]);
+    } else {
+      setState(() => _detectedRecipientName = 'Akun belum terdaftar');
     }
   }
 

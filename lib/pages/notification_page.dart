@@ -15,6 +15,12 @@ class _NotificationPageState extends State<NotificationPage> {
   final List<String> _tabs = ['Semua', 'Transaksi', 'Promo'];
 
   @override
+  void initState() {
+    super.initState();
+    NotificationService.instance.loadNotifications();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFF1E4DB7),

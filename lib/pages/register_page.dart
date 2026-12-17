@@ -13,6 +13,7 @@ class RegisterPage extends StatefulWidget {
 
 class _RegisterPageState extends State<RegisterPage> {
   final _nameController = TextEditingController();
+  final _nikController = TextEditingController();
   final _emailController = TextEditingController();
   final _phoneController = TextEditingController();
   final _passwordController = TextEditingController();
@@ -23,6 +24,7 @@ class _RegisterPageState extends State<RegisterPage> {
   @override
   void dispose() {
     _nameController.dispose();
+    _nikController.dispose();
     _emailController.dispose();
     _phoneController.dispose();
     _passwordController.dispose();
@@ -44,6 +46,7 @@ class _RegisterPageState extends State<RegisterPage> {
 
   Future<void> _handleRegister() async {
     final name = _nameController.text.trim();
+    final nik = _nikController.text.trim();
     final email = _emailController.text.trim();
     final phone = _phoneController.text.trim();
     final password = _passwordController.text;
@@ -54,7 +57,18 @@ class _RegisterPageState extends State<RegisterPage> {
       return;
     }
 
-    // 2. Validasi Email
+    // 2. Validasi NIK
+    if (nik.isEmpty) {
+      _showMessage('NIK wajib diisi');
+      return;
+    }
+    final nikRegex = RegExp(r'^[0-9]+$');
+    if (!nikRegex.hasMatch(nik) || nik.length != 16) {
+      _showMessage('NIK harus terdiri dari 16 digit angka');
+      return;
+    }
+
+    // 4. Validasi Email
     if (email.isEmpty) {
       _showMessage('Email wajib diisi');
       return;
@@ -65,7 +79,7 @@ class _RegisterPageState extends State<RegisterPage> {
       return;
     }
 
-    // 3. Validasi Nomor HP
+    // 5. Validasi Nomor HP
     if (phone.isEmpty) {
       _showMessage('Nomor HP wajib diisi');
       return;
@@ -76,7 +90,7 @@ class _RegisterPageState extends State<RegisterPage> {
       return;
     }
 
-    // 4. Validasi Kata Sandi
+    // 6. Validasi Kata Sandi
     if (password.isEmpty) {
       _showMessage('Kata Sandi wajib diisi');
       return;
@@ -86,7 +100,7 @@ class _RegisterPageState extends State<RegisterPage> {
       return;
     }
 
-    // 5. Validasi Checkbox S&K
+    // 7. Validasi Checkbox S&K
     if (!_agreeTerms) {
       _showMessage('Kamu harus menyetujui Syarat & Ketentuan');
       return;
@@ -97,6 +111,7 @@ class _RegisterPageState extends State<RegisterPage> {
 
     final newUser = UserModel(
       name: name,
+      nik: nik,
       email: email,
       phone: phone,
       password: password,
@@ -117,7 +132,10 @@ class _RegisterPageState extends State<RegisterPage> {
         MaterialPageRoute(builder: (context) => const LoginPage()),
       );
     } else {
-      _showMessage('Email sudah terdaftar. Silakan gunakan email lain atau langsung masuk.');
+      _showMessage(
+        AuthService.lastErrorMessage ??
+            'Email atau nomor HP sudah terdaftar. Silakan gunakan data lain atau langsung masuk.',
+      );
     }
   }
 
@@ -246,7 +264,18 @@ class _RegisterPageState extends State<RegisterPage> {
 
                     const SizedBox(height: 14),
 
-                    // 2. Email
+                    // 2. NIK
+                    _buildInputContainer(
+                      controller: _nikController,
+                      hint: 'NIK',
+                      icon: Icons.credit_card_outlined,
+                      keyboardType: TextInputType.number,
+                      maxLength: 16,
+                    ),
+
+                    const SizedBox(height: 14),
+
+                    // 3. Email
                     _buildInputContainer(
                       controller: _emailController,
                       hint: 'Email',
@@ -256,7 +285,7 @@ class _RegisterPageState extends State<RegisterPage> {
 
                     const SizedBox(height: 14),
 
-                    // 3. Nomor HP
+                    // 4. Nomor HP
                     _buildInputContainer(
                       controller: _phoneController,
                       hint: 'Nomor HP',
@@ -266,7 +295,7 @@ class _RegisterPageState extends State<RegisterPage> {
 
                     const SizedBox(height: 14),
 
-                    // 4. Kata Sandi
+                    // 5. Kata Sandi
                     Container(
                       height: 52,
                       decoration: BoxDecoration(
@@ -458,6 +487,7 @@ class _RegisterPageState extends State<RegisterPage> {
     required String hint,
     required IconData icon,
     TextInputType keyboardType = TextInputType.text,
+    int? maxLength,
   }) {
     return Container(
       height: 52,
@@ -476,12 +506,14 @@ class _RegisterPageState extends State<RegisterPage> {
             child: TextField(
               controller: controller,
               keyboardType: keyboardType,
+              maxLength: maxLength,
               style: GoogleFonts.poppins(fontSize: 14, color: Colors.black87),
               decoration: InputDecoration(
                 hintText: hint,
                 hintStyle: GoogleFonts.poppins(fontSize: 13, color: Colors.black87),
                 border: InputBorder.none,
                 isDense: true,
+                counterText: '',
               ),
             ),
           ),

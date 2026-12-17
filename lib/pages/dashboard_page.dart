@@ -49,7 +49,7 @@ class _DashboardPageState extends State<DashboardPage> {
     _refreshUserData();
   }
 
-  // Fungsi menyegarkan data user & saldo secara real-time
+  // Fungsi menyegarkan data user & saldo secara real-time dari database website
   Future<void> _refreshUserData() async {
     final liveUser = await AuthService.getCurrentUser();
     if (mounted) {
@@ -58,6 +58,11 @@ class _DashboardPageState extends State<DashboardPage> {
           _currentUserName = liveUser.name;
           _nomorAkun = liveUser.accountNumber;
           _saldoNominal = UserSession.formatRupiah(liveUser.balance);
+          UserSession.setSession(
+            name: liveUser.name,
+            account: liveUser.accountNumber,
+            balance: liveUser.balance,
+          );
         } else {
           _currentUserName = UserSession.activeUser;
           _nomorAkun = UserSession.accountNumber;
@@ -86,7 +91,7 @@ class _DashboardPageState extends State<DashboardPage> {
   void _handleLogout() {
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Text(
           'Keluar Akun',
@@ -98,7 +103,7 @@ class _DashboardPageState extends State<DashboardPage> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogContext),
             child: Text('Batal', style: GoogleFonts.poppins(color: Colors.grey)),
           ),
           ElevatedButton(
@@ -107,8 +112,10 @@ class _DashboardPageState extends State<DashboardPage> {
               foregroundColor: Colors.white,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
             ),
-            onPressed: () {
-              Navigator.pop(context);
+            onPressed: () async {
+              Navigator.pop(dialogContext);
+              await AuthService.logout();
+              if (!mounted) return;
               Navigator.pushAndRemoveUntil(
                 context,
                 MaterialPageRoute(builder: (context) => const LoginPage()),
@@ -128,7 +135,10 @@ class _DashboardPageState extends State<DashboardPage> {
 
   void _navigateToFeature(String featureName, Widget? targetPage) {
     if (targetPage != null) {
-      Navigator.push(context, MaterialPageRoute(builder: (context) => targetPage));
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (context) => targetPage),
+      ).then((_) => _refreshUserData());
     } else {
       // Jika fitur belum dibuat / halaman sedang dalam pengembangan
       Navigator.push(
@@ -677,7 +687,7 @@ class _DashboardPageState extends State<DashboardPage> {
                                 settings: const RouteSettings(name: 'ProfilePage'),
                                 builder: (context) => const ProfilePage(),
                               ),
-                            );
+                            ).then((_) => _refreshUserData());
                           },
                           behavior: HitTestBehavior.opaque,
                           child: Column(
@@ -714,7 +724,7 @@ class _DashboardPageState extends State<DashboardPage> {
                           MaterialPageRoute(
                             builder: (context) => const QrisPage(),
                           ),
-                        );
+                        ).then((_) => _refreshUserData());
                       },
                       child: Column(
                         mainAxisSize: MainAxisSize.min,

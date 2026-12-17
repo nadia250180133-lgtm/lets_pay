@@ -4,8 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../services/notification_service.dart';
-import '../models/notification_model.dart';
 import '../services/auth_service.dart';
+import '../services/api_service.dart';
 import 'login_page.dart';
 
 // =========================================================================
@@ -25,6 +25,7 @@ class TransactionModel {
   final String receiptNumber;
   final String transactionNumber;
   final String terminalId;
+  final String? notes;
 
   TransactionModel({
     required this.transactionType,
@@ -40,6 +41,7 @@ class TransactionModel {
     String? receiptNumber,
     String? transactionNumber,
     this.terminalId = '*********7890',
+    this.notes,
   })  : sourceAccountName = (sourceAccountName != null && sourceAccountName.isNotEmpty)
             ? sourceAccountName
             : UserSession.activeUser,
@@ -324,6 +326,7 @@ class _PinConfirmationPageState extends State<PinConfirmationPage> {
   final FocusNode _focusNode = FocusNode();
   String _currentPin = '';
   bool _isError = false;
+  bool _isSubmitting = false;
 
   @override
   void initState() {
@@ -340,6 +343,7 @@ class _PinConfirmationPageState extends State<PinConfirmationPage> {
   }
 
   void _onKeyPress(String val) {
+    if (_isSubmitting) return;
     if (_currentPin.length < 5) {
       setState(() {
         _currentPin += val;
@@ -352,6 +356,7 @@ class _PinConfirmationPageState extends State<PinConfirmationPage> {
   }
 
   void _onBackspace() {
+    if (_isSubmitting) return;
     if (_currentPin.isNotEmpty) {
       setState(() {
         _currentPin = _currentPin.substring(0, _currentPin.length - 1);
@@ -360,91 +365,143 @@ class _PinConfirmationPageState extends State<PinConfirmationPage> {
     }
   }
 
-  Future<void> _recordTransactionNotification(TransactionModel trx) async {
-    final typeLower = trx.transactionType.toLowerCase();
-    TransactionType notifType = TransactionType.lainnya;
-
-    if (typeLower.contains('qris')) {
-      notifType = TransactionType.qris;
-    } else if (typeLower.contains('pulsa')) {
-      notifType = TransactionType.pulsa;
-    } else if (typeLower.contains('paket') || typeLower.contains('data')) {
-      notifType = TransactionType.paketData;
-    } else if (typeLower.contains('virtual') || typeLower.contains('va')) {
-      notifType = TransactionType.virtualAccount;
-    } else if (typeLower.contains('pln') || typeLower.contains('listrik')) {
-      notifType = TransactionType.pln;
-    } else if (typeLower.contains('wallet') ||
-        typeLower.contains('gopay') ||
-        typeLower.contains('dana') ||
-        typeLower.contains('ovo') ||
-        typeLower.contains('shopeepay') ||
-        typeLower.contains('top up')) {
-      notifType = TransactionType.ewallet;
-    } else if (typeLower.contains('bca')) {
-      notifType = TransactionType.transferBca;
-    } else if (typeLower.contains('transfer') || typeLower.contains('bank')) {
-      notifType = TransactionType.transferBank;
-    }
-
-    final totalAmount = trx.totalAmount;
-    final formattedAmount = NotificationService.formatRupiah(totalAmount);
-
-    await NotificationService.instance.addTransactionNotification(
-      transactionId: trx.transactionNumber.isNotEmpty
-          ? trx.transactionNumber
-          : trx.receiptNumber,
-      title: '${trx.transactionType} Berhasil',
-      description:
-          'Pembayaran ${trx.provider} ke ${trx.recipientName} (${trx.accountNumber}) sebesar $formattedAmount berhasil diproses.',
-      type: notifType,
-      amount: totalAmount,
-      recipient: trx.recipientName,
-    );
-  }
-
   Future<void> _verifyPin(String enteredPin) async {
-    final activePin = widget.correctPin ?? await AuthService.getUserPin();
-    if (enteredPin == activePin) {
-      // 1. Kurangi Saldo Pengguna yang Sedang Login
-      await AuthService.deductUserBalance(widget.transaction.totalAmount);
+    if (_isSubmitting) return;
+    setState(() {
+      _isSubmitting = true;
+      _isError = false;
+    });
 
-      // 2. Catat Notifikasi
-      await _recordTransactionNotification(widget.transaction);
+    try {
+      // 1. Verifikasi PIN melalui backend website (atau widget.correctPin bila diset)
+      final bool pinValid = widget.correctPin != null
+          ? enteredPin == widget.correctPin
+          : await AuthService.verifyPin(enteredPin);
+
+      if (!pinValid) {
+        if (!mounted) return;
+        setState(() {
+          _isError = true;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              AuthService.lastErrorMessage ??
+                  'PIN yang kamu masukkan salah. Silakan coba lagi.',
+              style: GoogleFonts.poppins(color: Colors.white),
+            ),
+            backgroundColor: Colors.redAccent,
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 2),
+          ),
+        );
+        Future.delayed(const Duration(milliseconds: 350), () {
+          if (!mounted) return;
+          setState(() {
+            _currentPin = '';
+          });
+        });
+        return;
+      }
+
+      // 2. Kirim transaksi ke backend Laravel (validasi saldo + DB transaction + anti-duplikat)
+      final trx = widget.transaction;
+      final apiRes = await ApiService.createTransaction(
+        transactionType: trx.transactionType,
+        provider: trx.provider,
+        recipientName: trx.recipientName,
+        accountNumber: trx.accountNumber,
+        amount: trx.amount,
+        adminFee: trx.adminFee,
+        receiptNumber: trx.receiptNumber,
+        transactionNumber: trx.transactionNumber,
+        terminalId: trx.terminalId,
+        sourceBank: trx.sourceBank,
+        pin: enteredPin,
+        notes: trx.notes,
+      );
+
+      // JANGAN anggap transaksi berhasil jika server tidak terjangkau atau menolak transaksi
+      if (!apiRes.reachable || !apiRes.success) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              apiRes.message ??
+                  'Transaksi gagal diproses oleh server. Saldo tidak berubah.',
+              style: GoogleFonts.poppins(color: Colors.white),
+            ),
+            backgroundColor: Colors.redAccent,
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 3),
+          ),
+        );
+        setState(() {
+          _currentPin = '';
+          _isError = true;
+        });
+        return;
+      }
+
+      // 3. Sinkronkan saldo & data transaksi terkonfirmasi dari backend
+      if (apiRes.data['balance'] != null) {
+        final newBalance = (apiRes.data['balance'] as num).toDouble();
+        await AuthService.syncLocalBalance(newBalance);
+        UserSession.setSession(
+          name: UserSession.activeUser,
+          account: UserSession.accountNumber,
+          balance: newBalance,
+        );
+      }
+
+      final serverTrx = apiRes.data['transaction'];
+      final confirmedTrx = serverTrx is Map<String, dynamic>
+          ? TransactionModel(
+              transactionType:
+                  serverTrx['transactionType']?.toString() ?? trx.transactionType,
+              recipientName:
+                  serverTrx['recipientName']?.toString() ?? trx.recipientName,
+              provider: serverTrx['provider']?.toString() ?? trx.provider,
+              accountNumber:
+                  serverTrx['accountNumber']?.toString() ?? trx.accountNumber,
+              sourceAccountName:
+                  serverTrx['sourceAccountName']?.toString() ?? trx.sourceAccountName,
+              sourceBank: serverTrx['sourceBank']?.toString() ?? trx.sourceBank,
+              sourceAccountNumber: serverTrx['sourceAccountNumber']?.toString() ??
+                  trx.sourceAccountNumber,
+              amount: (serverTrx['amount'] as num?)?.toDouble() ?? trx.amount,
+              adminFee: (serverTrx['adminFee'] as num?)?.toDouble() ?? trx.adminFee,
+              dateTime: DateTime.tryParse(serverTrx['dateTime']?.toString() ?? '') ??
+                  trx.dateTime,
+              receiptNumber:
+                  serverTrx['receiptNumber']?.toString() ?? trx.receiptNumber,
+              transactionNumber:
+                  serverTrx['transactionNumber']?.toString() ?? trx.transactionNumber,
+              terminalId: serverTrx['terminalId']?.toString() ?? trx.terminalId,
+              notes: serverTrx['notes']?.toString() ?? trx.notes,
+            )
+          : trx;
+
+      // 4. Sinkronkan riwayat & notifikasi terbaru dari database website
+      await NotificationService.instance.loadNotifications();
 
       if (!mounted) return;
 
-      // 3. Langsung Pindah ke Transaksi Berhasil (Gambar 4)
+      // 5. Pindah ke Transaksi Berhasil setelah server mengonfirmasi sukses
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(
           builder: (context) => TransaksiBerhasilScreen(
-            transaction: widget.transaction,
+            transaction: confirmedTrx,
           ),
         ),
       );
-    } else {
-      if (!mounted) return;
-      setState(() {
-        _isError = true;
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'PIN yang kamu masukkan salah. Silakan coba lagi.',
-            style: GoogleFonts.poppins(color: Colors.white),
-          ),
-          backgroundColor: Colors.redAccent,
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 2),
-        ),
-      );
-      Future.delayed(const Duration(milliseconds: 350), () {
-        if (!mounted) return;
+    } finally {
+      if (mounted) {
         setState(() {
-          _currentPin = '';
+          _isSubmitting = false;
         });
-      });
+      }
     }
   }
 
@@ -945,6 +1002,13 @@ class TransaksiBerhasilScreen extends StatelessWidget {
                       'Terminal',
                       transaction.terminalId,
                     ),
+                    if (transaction.notes != null && transaction.notes!.isNotEmpty) ...[
+                      const SizedBox(height: 14),
+                      _buildSimpleRow(
+                        'Keterangan',
+                        transaction.notes!,
+                      ),
+                    ],
                     const SizedBox(height: 36),
 
                     // Catatan Penutup Sesuai Gambar 4
@@ -975,6 +1039,7 @@ class TransaksiBerhasilScreen extends StatelessWidget {
   Widget _buildSimpleRow(String label, String value, {bool isBold = false}) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           label,
@@ -984,12 +1049,16 @@ class TransaksiBerhasilScreen extends StatelessWidget {
             fontWeight: isBold ? FontWeight.bold : FontWeight.w500,
           ),
         ),
-        Text(
-          value,
-          style: GoogleFonts.poppins(
-            fontSize: 14.5,
-            color: const Color(0xFF14172C),
-            fontWeight: isBold ? FontWeight.bold : FontWeight.w600,
+        const SizedBox(width: 12),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            style: GoogleFonts.poppins(
+              fontSize: 14.5,
+              color: const Color(0xFF14172C),
+              fontWeight: isBold ? FontWeight.bold : FontWeight.w600,
+            ),
           ),
         ),
       ],

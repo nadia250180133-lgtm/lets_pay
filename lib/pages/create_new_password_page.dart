@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/auth_service.dart';
 import 'password_success_page.dart';
 
 class CreateNewPasswordPage extends StatefulWidget {
@@ -36,12 +37,25 @@ class _CreateNewPasswordPageState extends State<CreateNewPasswordPage> {
     setState(() => _isLoading = true);
 
     try {
-      // -----------------------------------------------------------------------
-      // SLOT INTEGRASI BACKEND: Menyimpan kata sandi baru ke API
-      // -----------------------------------------------------------------------
-      await Future.delayed(const Duration(milliseconds: 900)); // Simulasi update
+      final updated = await AuthService.updatePassword(
+        _newPasswordController.text,
+      );
 
       if (!mounted) return;
+
+      if (!updated) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              AuthService.lastErrorMessage ??
+                  'Gagal memperbarui kata sandi. Pastikan Anda sudah login dan server aktif.',
+            ),
+            backgroundColor: Colors.redAccent,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        return;
+      }
 
       // Navigasi ke Halaman 4 (Kata Sandi Berhasil Diubah)
       Navigator.pushReplacement(

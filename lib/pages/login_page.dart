@@ -130,7 +130,8 @@ class _LoginPageState extends State<LoginPage> {
       );
     } else {
       _showNotification(
-        'Email/No HP atau kata sandi salah. Silakan periksa kembali atau daftar akun baru.',
+        AuthService.lastErrorMessage ??
+            'Email/No HP atau kata sandi salah. Silakan periksa kembali atau daftar akun baru.',
         isError: true,
       );
     }

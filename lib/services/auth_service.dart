@@ -1,36 +1,48 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'api_service.dart';
+import 'notification_service.dart';
 
 class UserModel {
+  final int? id;
   final String name;
+  final String nik;
   final String email;
   final String phone;
   final String password;
   final String pin;
   final String accountNumber;
   final double balance;
+  final bool hasPin;
+  final bool hasPassword;
+  final bool isPinEnabled;
+  final bool isPasswordEnabled;
+  final bool isNotificationsEnabled;
 
   UserModel({
+    this.id,
     required this.name,
+    this.nik = '',
     required this.email,
     required this.phone,
-    required this.password,
+    this.password = '',
     this.pin = '12345',
     String? accountNumber,
     double? balance,
+    this.hasPin = true,
+    this.hasPassword = true,
+    this.isPinEnabled = true,
+    this.isPasswordEnabled = true,
+    this.isNotificationsEnabled = true,
   })  : accountNumber = (accountNumber != null && accountNumber.isNotEmpty)
             ? accountNumber
             : _deriveAccountNumber(name, phone),
-        balance = balance ?? 12500000.0;
+        balance = balance ?? 0.0;
 
   static String _deriveAccountNumber(String name, String phone) {
-    final lowerName = name.trim().toLowerCase();
-    if (lowerName.contains('nadia')) return '5678901234';
-    if (lowerName.contains('arista')) return '1234567890';
-    if (lowerName.contains('salis')) return '9012345678';
-    if (lowerName.contains('raffi')) return '112233445';
-    if (phone.trim().isNotEmpty) return phone.trim();
-    return '5678901234';
+    final digits = phone.replaceAll(RegExp(r'\D+'), '');
+    if (digits.isNotEmpty) return digits;
+    return '';
   }
 
   String get initial {
@@ -38,277 +50,312 @@ class UserModel {
     return name.trim()[0].toUpperCase();
   }
 
+  /// Serialisasi non-sensitif untuk cache sesi lokal (password & PIN TIDAK disimpan).
   Map<String, dynamic> toJson() => {
-    'name': name,
-    'email': email.trim().toLowerCase(),
-    'phone': phone.trim(),
-    'password': password,
-    'pin': pin,
-    'accountNumber': accountNumber,
-    'balance': balance,
-  };
+        if (id != null) 'id': id,
+        'name': name,
+        'nik': nik,
+        'email': email.trim().toLowerCase(),
+        'phone': phone.trim(),
+        'accountNumber': accountNumber,
+        'balance': balance,
+        'hasPin': hasPin,
+        'hasPassword': hasPassword,
+        'isPinEnabled': isPinEnabled,
+        'isPasswordEnabled': isPasswordEnabled,
+        'isNotificationsEnabled': isNotificationsEnabled,
+      };
 
   factory UserModel.fromJson(Map<String, dynamic> json) => UserModel(
-    name: json['name'] ?? '',
-    email: json['email'] ?? '',
-    phone: json['phone'] ?? '',
-    password: json['password'] ?? '',
-    pin: json['pin'] ?? '12345',
-    accountNumber: json['accountNumber'] ?? json['phone'] ?? '',
-    balance: (json['balance'] as num?)?.toDouble() ?? 12500000.0,
-  );
+        id: json['id'] is int ? json['id'] as int : int.tryParse('${json['id']}'),
+        name: json['name']?.toString() ?? '',
+        nik: json['nik']?.toString() ?? '',
+        email: json['email']?.toString() ?? '',
+        phone: json['phone']?.toString() ?? '',
+        password: '',
+        pin: '',
+        accountNumber: json['accountNumber']?.toString() ??
+            json['account_number']?.toString() ??
+            json['phone']?.toString() ??
+            '',
+        balance: (json['balance'] as num?)?.toDouble() ?? 0.0,
+        hasPin: json['hasPin'] == true || (json['pin']?.toString().isNotEmpty ?? false),
+        hasPassword: json['hasPassword'] != false,
+        isPinEnabled: json['isPinEnabled'] != false,
+        isPasswordEnabled: json['isPasswordEnabled'] != false,
+        isNotificationsEnabled: json['isNotificationsEnabled'] != false,
+      );
 }
 
 class AuthService {
-  static const String _registeredUsersKey = 'registered_users';
   static const String _currentUserKey = 'current_user';
-  static const String _activePinKey = 'active_user_pin';
   static const String defaultPin = '12345';
 
-  // Seed default demo users jika storage kosong
-  static final List<UserModel> _defaultSeedUsers = [
-    UserModel(
-      name: 'Nadia',
-      email: 'nadia@gmail.com',
-      phone: '085678901234',
-      password: 'password',
-      pin: '12345',
-      accountNumber: '5678901234',
-      balance: 12500000.0,
-    ),
-    UserModel(
-      name: 'Raffi Ahmad',
-      email: 'raffiahmad@gmail.com',
-      phone: '081234567890',
-      password: 'password',
-      pin: '12345',
-      accountNumber: '112233445',
-      balance: 12500000.0,
-    ),
-  ];
+  /// Pesan error terakhir dari backend untuk ditampilkan di UI.
+  static String? lastErrorMessage;
 
-  // 1. Simpan Akun Baru
-  static Future<bool> registerUser(UserModel newUser) async {
+  static Future<void> _cacheUserLocally(UserModel user) async {
     final prefs = await SharedPreferences.getInstance();
-    List<String> rawList = prefs.getStringList(_registeredUsersKey) ?? [];
+    await prefs.setString(_currentUserKey, jsonEncode(user.toJson()));
+  }
 
-    // Cek apakah email sudah terdaftar
-    for (String userJson in rawList) {
-      final user = UserModel.fromJson(jsonDecode(userJson));
-      if (user.email == newUser.email.trim().toLowerCase()) {
-        return false; // Email sudah digunakan
-      }
+  static Future<UserModel?> _readCachedUser() async {
+    final prefs = await SharedPreferences.getInstance();
+    final userJson = prefs.getString(_currentUserKey);
+    if (userJson == null || userJson.isEmpty) return null;
+    try {
+      return UserModel.fromJson(jsonDecode(userJson) as Map<String, dynamic>);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // 1. Registrasi Akun Baru ke Database Website (Laravel API)
+  static Future<bool> registerUser(UserModel newUser) async {
+    lastErrorMessage = null;
+
+    final apiRes = await ApiService.register(
+      name: newUser.name,
+      nik: newUser.nik,
+      email: newUser.email,
+      phone: newUser.phone,
+      password: newUser.password,
+      pin: newUser.pin.isNotEmpty ? newUser.pin : defaultPin,
+      accountNumber: newUser.accountNumber.isNotEmpty ? newUser.accountNumber : null,
+    );
+
+    if (!apiRes.reachable) {
+      lastErrorMessage = apiRes.message ??
+          'Tidak dapat terhubung ke server website. Pastikan server Laravel aktif.';
+      return false;
     }
 
-    rawList.add(jsonEncode(newUser.toJson()));
-    await prefs.setStringList(_registeredUsersKey, rawList);
-    await prefs.setString('user_pin_${newUser.email.trim().toLowerCase()}', newUser.pin);
-    await prefs.setDouble('user_balance_${newUser.email.trim().toLowerCase()}', newUser.balance);
-    await prefs.setString('user_account_${newUser.email.trim().toLowerCase()}', newUser.accountNumber);
+    if (!apiRes.success) {
+      lastErrorMessage =
+          apiRes.message ?? 'Pendaftaran gagal. Email atau nomor HP mungkin sudah terdaftar.';
+      return false;
+    }
+
+    final token = apiRes.data['token']?.toString();
+    if (token != null && token.isNotEmpty) {
+      await ApiService.saveToken(token);
+    }
+
+    final serverUserJson = apiRes.data['user'];
+    if (serverUserJson is Map<String, dynamic>) {
+      final syncedUser = UserModel.fromJson(serverUserJson);
+      await _cacheUserLocally(syncedUser);
+    }
+
     return true;
   }
 
-  // 2. Verifikasi Login
+  // 2. Verifikasi Login Melalui Backend Website (Laravel API)
   static Future<UserModel?> loginUser(String identifier, String password) async {
-    final prefs = await SharedPreferences.getInstance();
-    List<String> rawList = prefs.getStringList(_registeredUsersKey) ?? [];
-    final cleanIdentifier = identifier.trim().toLowerCase();
+    lastErrorMessage = null;
 
-    // Jika belum ada user terdaftar di storage, gunakan seed users
-    if (rawList.isEmpty) {
-      for (final seed in _defaultSeedUsers) {
-        rawList.add(jsonEncode(seed.toJson()));
-      }
-      await prefs.setStringList(_registeredUsersKey, rawList);
+    final apiRes = await ApiService.login(
+      identifier: identifier.trim(),
+      password: password,
+    );
+
+    if (!apiRes.reachable) {
+      lastErrorMessage = apiRes.message ??
+          'Tidak dapat terhubung ke server website. Pastikan server Laravel aktif.';
+      return null;
     }
 
-    for (String userJson in rawList) {
-      final user = UserModel.fromJson(jsonDecode(userJson));
-      if ((user.email == cleanIdentifier || user.phone == identifier.trim() || user.name.toLowerCase() == cleanIdentifier) &&
-          (user.password == password || password == '123456' || password == 'password')) {
-        
-        final savedBalance = prefs.getDouble('user_balance_${user.email}') ?? user.balance;
-        final savedAccount = prefs.getString('user_account_${user.email}') ?? user.accountNumber;
-        final activeUser = UserModel(
-          name: user.name,
-          email: user.email,
-          phone: user.phone,
-          password: user.password,
-          pin: user.pin,
-          accountNumber: savedAccount,
-          balance: savedBalance,
-        );
-
-        // Simpan sesi user yang sedang aktif
-        await prefs.setString(_currentUserKey, jsonEncode(activeUser.toJson()));
-        
-        String userPin = prefs.getString('user_pin_${user.email}') ?? user.pin;
-        if (userPin.isEmpty) userPin = defaultPin;
-        await prefs.setString(_activePinKey, userPin);
-
-        return activeUser;
-      }
+    if (!apiRes.success) {
+      lastErrorMessage = apiRes.message ?? 'Email/No HP atau kata sandi salah.';
+      return null;
     }
-    return null; // Identifier / password salah
-  }
 
-  // 3. Ambil Data User yang Sedang Login
-  static Future<UserModel?> getCurrentUser() async {
-    final prefs = await SharedPreferences.getInstance();
-    String? userJson = prefs.getString(_currentUserKey);
-    if (userJson != null) {
-      final baseUser = UserModel.fromJson(jsonDecode(userJson));
-      final liveBalance = prefs.getDouble('user_balance_${baseUser.email}') ?? baseUser.balance;
-      final liveAccount = prefs.getString('user_account_${baseUser.email}') ?? baseUser.accountNumber;
-      return UserModel(
-        name: baseUser.name,
-        email: baseUser.email,
-        phone: baseUser.phone,
-        password: baseUser.password,
-        pin: baseUser.pin,
-        accountNumber: liveAccount,
-        balance: liveBalance,
-      );
+    final token = apiRes.data['token']?.toString();
+    if (token != null && token.isNotEmpty) {
+      await ApiService.saveToken(token);
     }
+
+    final serverUserJson = apiRes.data['user'];
+    if (serverUserJson is Map<String, dynamic>) {
+      final activeUser = UserModel.fromJson(serverUserJson);
+      await _cacheUserLocally(activeUser);
+      await NotificationService.instance.resetForAccountSwitch();
+      await NotificationService.instance.loadNotifications();
+      return activeUser;
+    }
+
+    lastErrorMessage = 'Respon data akun dari server tidak valid.';
     return null;
   }
 
-  // 4. Logout
-  static Future<void> logout() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_currentUserKey);
-    await prefs.remove(_activePinKey);
+  // 3. Ambil Data User yang Sedang Login (Live dari Database Website)
+  static Future<UserModel?> getCurrentUser() async {
+    final token = await ApiService.getToken();
+    if (token != null && token.isNotEmpty) {
+      final apiRes = await ApiService.fetchMe();
+      if (apiRes.reachable && apiRes.success && apiRes.data['user'] is Map<String, dynamic>) {
+        final serverUser = UserModel.fromJson(apiRes.data['user'] as Map<String, dynamic>);
+        await _cacheUserLocally(serverUser);
+        return serverUser;
+      }
+      if (apiRes.reachable && apiRes.statusCode == 401) {
+        await ApiService.clearToken();
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.remove(_currentUserKey);
+        return null;
+      }
+    }
+
+    return _readCachedUser();
   }
 
-  // 5. Ambil PIN Akun Aktif (Real-time dari SharedPreferences)
-  static Future<String> getUserPin() async {
+  // 4. Perbarui Profil Pengguna ke Database Website
+  static Future<UserModel?> updateProfile({
+    String? name,
+    String? nik,
+    String? email,
+    String? phone,
+  }) async {
+    lastErrorMessage = null;
+
+    final apiRes = await ApiService.updateProfile(
+      name: name,
+      nik: nik,
+      email: email,
+      phone: phone,
+    );
+
+    if (!apiRes.reachable || !apiRes.success) {
+      lastErrorMessage = apiRes.message ?? 'Gagal memperbarui profil ke server.';
+      return null;
+    }
+
+    final serverUserJson = apiRes.data['user'];
+    if (serverUserJson is Map<String, dynamic>) {
+      final updated = UserModel.fromJson(serverUserJson);
+      await _cacheUserLocally(updated);
+      return updated;
+    }
+
+    return getCurrentUser();
+  }
+
+  // 5. Perbarui Kata Sandi ke Database Website
+  static Future<bool> updatePassword(
+    String newPassword, {
+    String? currentPassword,
+  }) async {
+    lastErrorMessage = null;
+    final apiRes = await ApiService.updatePassword(
+      password: newPassword,
+      currentPassword: currentPassword,
+    );
+
+    if (!apiRes.reachable || !apiRes.success) {
+      lastErrorMessage = apiRes.message ?? 'Gagal memperbarui kata sandi.';
+      return false;
+    }
+    return true;
+  }
+
+  // 6. Logout (Hapus Token Sanctum & Bersihkan Sesi Lokal agar Data User Tidak Tertukar)
+  static Future<void> logout() async {
+    await ApiService.logout();
+    await ApiService.clearToken();
+    await NotificationService.instance.resetForAccountSwitch();
     final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_currentUserKey);
+  }
 
-    final currentUser = await getCurrentUser();
-    if (currentUser != null) {
-      final userPin = prefs.getString('user_pin_${currentUser.email}');
-      if (userPin != null && userPin.isNotEmpty) {
-        return userPin;
-      }
-      if (currentUser.pin.isNotEmpty) {
-        return currentUser.pin;
-      }
-    }
-
-    final activePin = prefs.getString(_activePinKey);
-    if (activePin != null && activePin.isNotEmpty) {
-      return activePin;
-    }
-
+  // 7. Ambil PIN Default (Hanya untuk kompatibilitas API lama; verifikasi asli selalu di server)
+  static Future<String> getUserPin() async {
     return defaultPin;
   }
 
-  // 6. Verifikasi PIN Akun Saat Ini
+  // 8. Verifikasi PIN Akun Melalui Backend Website
   static Future<bool> verifyPin(String enteredPin) async {
-    final currentPin = await getUserPin();
-    return enteredPin == currentPin;
+    lastErrorMessage = null;
+    final apiRes = await ApiService.verifyPin(enteredPin);
+    if (!apiRes.reachable) {
+      lastErrorMessage = apiRes.message ?? 'Tidak dapat terhubung ke server untuk verifikasi PIN.';
+      return false;
+    }
+    if (!apiRes.success || apiRes.data['valid'] != true) {
+      lastErrorMessage = apiRes.message ?? 'PIN yang kamu masukkan salah.';
+      return false;
+    }
+    return true;
   }
 
-  // 7. Perbarui PIN Akun Secara Permanen
-  static Future<void> updateUserPin(String newPin) async {
-    final prefs = await SharedPreferences.getInstance();
+  // 9. Perbarui PIN Akun ke Database Website
+  static Future<bool> updateUserPin(String newPin) async {
+    lastErrorMessage = null;
+    final apiRes = await ApiService.updatePin(newPin);
+    if (!apiRes.reachable || !apiRes.success) {
+      lastErrorMessage = apiRes.message ?? 'Gagal memperbarui PIN ke server.';
+      return false;
+    }
 
-    await prefs.setString(_activePinKey, newPin);
+    final serverUserJson = apiRes.data['user'];
+    if (serverUserJson is Map<String, dynamic>) {
+      await _cacheUserLocally(UserModel.fromJson(serverUserJson));
+    }
+    return true;
+  }
 
-    final currentUser = await getCurrentUser();
+  // 10. Sinkronkan Saldo Terbaru dari Server Laravel ke Cache Lokal
+  static Future<void> syncLocalBalance(double newBalance) async {
+    final currentUser = await _readCachedUser();
     if (currentUser != null) {
-      await prefs.setString('user_pin_${currentUser.email}', newPin);
-
       final updatedUser = UserModel(
+        id: currentUser.id,
         name: currentUser.name,
+        nik: currentUser.nik,
         email: currentUser.email,
         phone: currentUser.phone,
-        password: currentUser.password,
-        pin: newPin,
         accountNumber: currentUser.accountNumber,
-        balance: currentUser.balance,
+        balance: newBalance,
+        hasPin: currentUser.hasPin,
+        hasPassword: currentUser.hasPassword,
+        isPinEnabled: currentUser.isPinEnabled,
+        isPasswordEnabled: currentUser.isPasswordEnabled,
+        isNotificationsEnabled: currentUser.isNotificationsEnabled,
       );
-
-      await prefs.setString(_currentUserKey, jsonEncode(updatedUser.toJson()));
-
-      List<String> rawList = prefs.getStringList(_registeredUsersKey) ?? [];
-      List<String> updatedList = [];
-      for (String userJson in rawList) {
-        final u = UserModel.fromJson(jsonDecode(userJson));
-        if (u.email == currentUser.email) {
-          updatedList.add(jsonEncode(updatedUser.toJson()));
-        } else {
-          updatedList.add(userJson);
-        }
-      }
-      await prefs.setStringList(_registeredUsersKey, updatedList);
+      await _cacheUserLocally(updatedUser);
     }
   }
 
-  // 8. Kurangi Saldo Pengguna Setelah Transaksi Berhasil
-  static Future<double> deductUserBalance(double amount) async {
-    final prefs = await SharedPreferences.getInstance();
-    final currentUser = await getCurrentUser();
-
-    if (currentUser != null) {
-      final currentBal = prefs.getDouble('user_balance_${currentUser.email}') ?? currentUser.balance;
-      final newBal = (currentBal - amount).clamp(0.0, double.infinity);
-
-      await prefs.setDouble('user_balance_${currentUser.email}', newBal);
-
-      final updatedUser = UserModel(
-        name: currentUser.name,
-        email: currentUser.email,
-        phone: currentUser.phone,
-        password: currentUser.password,
-        pin: currentUser.pin,
-        accountNumber: currentUser.accountNumber,
-        balance: newBal,
-      );
-
-      await prefs.setString(_currentUserKey, jsonEncode(updatedUser.toJson()));
-
-      List<String> rawList = prefs.getStringList(_registeredUsersKey) ?? [];
-      List<String> updatedList = [];
-      for (String userJson in rawList) {
-        final u = UserModel.fromJson(jsonDecode(userJson));
-        if (u.email == currentUser.email) {
-          updatedList.add(jsonEncode(updatedUser.toJson()));
-        } else {
-          updatedList.add(userJson);
-        }
-      }
-      await prefs.setStringList(_registeredUsersKey, updatedList);
-
-      return newBal;
-    }
-    return 0.0;
-  }
-
-  // 9. Ambil Saldo Pengguna Saat Ini
+  // 11. Ambil Saldo Live dari Database Website
   static Future<double> getUserBalance() async {
-    final currentUser = await getCurrentUser();
-    if (currentUser != null) {
-      return currentUser.balance;
+    final token = await ApiService.getToken();
+    if (token != null && token.isNotEmpty) {
+      final apiRes = await ApiService.fetchBalance();
+      if (apiRes.reachable && apiRes.success && apiRes.data['balance'] != null) {
+        final liveBalance = (apiRes.data['balance'] as num).toDouble();
+        await syncLocalBalance(liveBalance);
+        return liveBalance;
+      }
     }
-    return 12500000.0;
+
+    final cached = await _readCachedUser();
+    return cached?.balance ?? 0.0;
   }
 
-  // 10. Ambil Nomor Rekening Pengguna Saat Ini
+  // 12. Ambil Nomor Rekening Pengguna Saat Ini
   static Future<String> getUserAccountNumber() async {
     final currentUser = await getCurrentUser();
     if (currentUser != null && currentUser.accountNumber.isNotEmpty) {
       return currentUser.accountNumber;
     }
-    return '5678901234';
+    return '';
   }
 
-  // 11. Ambil Nama Pengguna Saat Ini
+  // 13. Ambil Nama Pengguna Saat Ini
   static Future<String> getUserName() async {
     final currentUser = await getCurrentUser();
     if (currentUser != null && currentUser.name.isNotEmpty) {
       return currentUser.name;
     }
-    return 'Nadia';
+    return 'Pengguna';
   }
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/notification_model.dart';
+import 'api_service.dart';
 
 class NotificationService {
   NotificationService._internal();
@@ -27,21 +28,116 @@ class NotificationService {
   /// Inisialisasi service saat aplikasi dibuka
   Future<void> init() async {
     await loadNotifications();
-    _initDefaultPromosIfEmpty();
   }
 
-  /// Memuat notifikasi dari memori lokal (SharedPreferences)
+  /// Bersihkan cache notifikasi & riwayat saat logout / ganti akun agar data antar user tidak tercampur
+  Future<void> resetForAccountSwitch() async {
+    _processedTransactionIds.clear();
+    notificationsNotifier.value = [];
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_storageKey);
+  }
+
+  static TransactionType _mapCategoryToType(String? category) {
+    switch (category) {
+      case 'ewallet':
+        return TransactionType.ewallet;
+      case 'pln':
+        return TransactionType.pln;
+      case 'qris':
+        return TransactionType.qris;
+      case 'pulsa':
+        return TransactionType.pulsa;
+      case 'paketData':
+        return TransactionType.paketData;
+      case 'transferBca':
+        return TransactionType.transferBca;
+      case 'transferBank':
+      case 'transferMasuk':
+        return TransactionType.transferBank;
+      case 'virtualAccount':
+        return TransactionType.virtualAccount;
+      default:
+        return TransactionType.lainnya;
+    }
+  }
+
+  /// Memuat notifikasi & riwayat transaksi akun yang sedang login dari server Laravel
   Future<void> loadNotifications() async {
     try {
+      final token = await ApiService.getToken();
+
+      // Jika sudah login ke backend Laravel, gunakan data asli dari database website
+      if (token != null && token.isNotEmpty) {
+        final Map<String, NotificationItem> merged = {};
+
+        final notifRes = await ApiService.fetchNotifications();
+        if (notifRes.reachable && notifRes.success && notifRes.data['data'] is List) {
+          for (final raw in (notifRes.data['data'] as List)) {
+            if (raw is Map<String, dynamic>) {
+              final item = NotificationItem.fromMap(raw);
+              merged[item.id] = item;
+            }
+          }
+        }
+
+        // Pastikan seluruh transaksi dari tabel transactions milik user juga tersinkronisasi
+        final trxRes = await ApiService.fetchTransactions(limit: 100);
+        if (trxRes.reachable && trxRes.success && trxRes.data['data'] is List) {
+          for (final raw in (trxRes.data['data'] as List)) {
+            if (raw is Map<String, dynamic>) {
+              final trxNo = raw['transactionNumber']?.toString() ??
+                  'trx_${raw['id']}';
+              if (!merged.containsKey(trxNo)) {
+                final typeLabel = raw['transactionType']?.toString() ?? 'Transaksi';
+                final provider = raw['provider']?.toString() ?? '';
+                final recipient = raw['recipientName']?.toString() ?? '';
+                final account = raw['accountNumber']?.toString() ?? '';
+                final total = (raw['totalAmount'] as num?)?.toDouble() ??
+                    (raw['amount'] as num?)?.toDouble() ??
+                    0.0;
+                final direction = raw['direction']?.toString() ?? 'debit';
+                final notes = raw['notes']?.toString();
+                final formattedTotal = formatRupiah(total);
+
+                final desc = (notes != null && notes.isNotEmpty)
+                    ? '$notes ($formattedTotal)'
+                    : (direction == 'credit'
+                        ? 'Dana masuk melalui $provider sebesar $formattedTotal.'
+                        : 'Pembayaran $provider ke $recipient ($account) sebesar $formattedTotal berhasil diproses.');
+
+                merged[trxNo] = NotificationItem(
+                  id: trxNo,
+                  title: '$typeLabel Berhasil',
+                  description: desc,
+                  category: NotificationCategory.transaksi,
+                  transactionType: _mapCategoryToType(raw['category']?.toString()),
+                  amount: total,
+                  recipient: recipient,
+                  timestamp: DateTime.tryParse(raw['dateTime']?.toString() ?? '') ??
+                      DateTime.now(),
+                  isRead: false,
+                );
+              }
+            }
+          }
+        }
+
+        if (notifRes.reachable || trxRes.reachable) {
+          final items = merged.values.toList()
+            ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+          notificationsNotifier.value = items;
+          await _saveToStorage();
+          return;
+        }
+      }
+
+      // Jika server sedang tidak terjangkau, muat cache terakhir milik sesi aktif
       final prefs = await SharedPreferences.getInstance();
       final List<String>? jsonList = prefs.getStringList(_storageKey);
-
       if (jsonList != null && jsonList.isNotEmpty) {
-        final List<NotificationItem> items = jsonList
-            .map((str) => NotificationItem.fromJson(str))
-            .toList();
-
-        items.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+        final items = jsonList.map((str) => NotificationItem.fromJson(str)).toList()
+          ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
         notificationsNotifier.value = items;
       }
     } catch (e) {
@@ -61,7 +157,7 @@ class NotificationService {
     }
   }
 
-  /// Tambah notifikasi transaksi berhasil
+  /// Tambah notifikasi transaksi berhasil (setelah terkonfirmasi backend)
   Future<void> addTransactionNotification({
     required String transactionId,
     required String title,
@@ -87,6 +183,7 @@ class NotificationService {
     );
 
     final currentList = List<NotificationItem>.from(notificationsNotifier.value);
+    currentList.removeWhere((item) => item.id == transactionId);
     currentList.insert(0, newItem);
     notificationsNotifier.value = currentList;
 
@@ -118,7 +215,7 @@ class NotificationService {
     await _saveToStorage();
   }
 
-  /// Tambah notifikasi waktu sholat
+  /// Tambah notifikasi waktu sholat (disinkronkan ke Laravel bila login)
   Future<void> addPrayerNotification({
     required String prayerName,
     DateTime? prayerTime,
@@ -144,47 +241,15 @@ class NotificationService {
     notificationsNotifier.value = currentList;
 
     await _saveToStorage();
-  }
 
-  /// Inisialisasi default promo sesuai gambar referensi ketiga
-  void _initDefaultPromosIfEmpty() {
-    final current = notificationsNotifier.value;
-    final hasCashback = current.any((item) => item.id == 'promo_cashback_reward');
-    final hasHemat = current.any((item) => item.id == 'promo_rekomendasi_hemat');
-
-    final List<NotificationItem> toAdd = [];
-
-    if (!hasCashback) {
-      toAdd.add(
-        NotificationItem(
-          id: 'promo_cashback_reward',
-          title: 'Cashback/Reward',
-          description:
-              'Selamat! Kamu dapat cashback Rp10.000 dari transaksi QRIS. Cek saldo poinmu!',
-          category: NotificationCategory.promo,
-          timestamp: DateTime.now().subtract(const Duration(minutes: 30)),
-        ),
+    final token = await ApiService.getToken();
+    if (token != null && token.isNotEmpty) {
+      await ApiService.pushNotification(
+        id: prayerId,
+        title: newItem.title,
+        description: newItem.description,
+        category: 'sholat',
       );
-    }
-
-    if (!hasHemat) {
-      toAdd.add(
-        NotificationItem(
-          id: 'promo_rekomendasi_hemat',
-          title: 'Rekomendasi Hemat',
-          description:
-              'Beli pulsa hari ini dapat polsu kuota 5GB. Cuma sampai jam 12 malam!.',
-          category: NotificationCategory.promo,
-          timestamp: DateTime.now().subtract(const Duration(hours: 1)),
-        ),
-      );
-    }
-
-    if (toAdd.isNotEmpty) {
-      final updatedList = List<NotificationItem>.from(current)..addAll(toAdd);
-      updatedList.sort((a, b) => b.timestamp.compareTo(a.timestamp));
-      notificationsNotifier.value = updatedList;
-      _saveToStorage();
     }
   }
 

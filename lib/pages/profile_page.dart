@@ -5,6 +5,7 @@ import 'call_center_page.dart';
 import 'create_new_password_page.dart';
 import 'change_pin_page.dart';
 import 'login_page.dart';
+import '../services/api_service.dart';
 import '../services/auth_service.dart' as app_auth;
 import '../services/profile_storage_service.dart';
 
@@ -254,7 +255,7 @@ class _ProfilePageState extends State<ProfilePage> {
                           Navigator.push(
                             context,
                             MaterialPageRoute(builder: (context) => const InformationAccountPage()),
-                          );
+                          ).then((_) => _loadSettings());
                         },
                       ),
                       const SizedBox(height: 6),
@@ -325,6 +326,7 @@ class _ProfilePageState extends State<ProfilePage> {
                           onChanged: (val) {
                             setState(() => _isNotificationsEnabled = val);
                             SettingsService.setNotificationsEnabled(val);
+                            ApiService.updateSettings(isNotificationsEnabled: val);
                           },
                         ),
                       ),
