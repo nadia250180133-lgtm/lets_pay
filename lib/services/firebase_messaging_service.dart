@@ -4,6 +4,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import '../firebase_options.dart';
 import '../models/notification_model.dart';
+import 'api_service.dart';
 import 'firestore_service.dart';
 import 'notification_service.dart';
 
@@ -84,12 +85,22 @@ class FirebaseMessagingService {
 
   Future<void> syncTokenForCurrentUser() async {
     final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return;
+
+    if (_cachedToken == null || _cachedToken!.isEmpty) {
+      await _fetchAndSyncToken();
+    }
 
     if (_cachedToken != null && _cachedToken!.isNotEmpty) {
-      await FirestoreService.instance.saveFcmToken(user.uid, _cachedToken!);
-    } else {
-      await _fetchAndSyncToken();
+      if (user != null) {
+        await FirestoreService.instance.saveFcmToken(user.uid, _cachedToken!);
+      }
+      final apiToken = await ApiService.getToken();
+      if (apiToken != null && apiToken.isNotEmpty) {
+        await ApiService.syncFcmToken(
+          fcmToken: _cachedToken!,
+          firebaseUid: user?.uid,
+        );
+      }
     }
   }
 

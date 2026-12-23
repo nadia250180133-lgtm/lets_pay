@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 // Import service & halaman tujuan
 import '../services/auth_service.dart';
 import 'dashboard_page.dart';
+import 'face_verification_page.dart';
 import 'register_page.dart';
 
 // Class untuk menyimpan data sesi akun yang aktif (dipertahankan agar kompatibel dengan halaman lain)
@@ -106,17 +107,40 @@ class _LoginPageState extends State<LoginPage> {
     setState(() => _isLoading = false);
 
     if (user != null) {
-      // Simpan ke sesi aktif
+      // Arahkan ke tahap kedua: Face Verification (status autentikasi tetap terjaga)
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => FaceVerificationPage(
+            user: user,
+            rememberMe: _rememberMe,
+          ),
+        ),
+      );
+    } else {
+      _showNotification(
+        AuthService.lastErrorMessage ??
+            'Email/No HP atau kata sandi salah. Silakan periksa kembali atau daftar akun baru.',
+        isError: true,
+      );
+    }
+  }
+
+  Future<void> _handleGoogleLogin() async {
+    if (_isLoading) return;
+    setState(() => _isLoading = true);
+
+    final user = await AuthService.signInWithGoogle();
+
+    if (!mounted) return;
+    setState(() => _isLoading = false);
+
+    if (user != null) {
       UserSession.setSession(
         name: user.name,
         account: user.accountNumber,
         balance: user.balance,
       );
-      UserSession.rememberMe = _rememberMe;
-
-      _showNotification('Selamat datang kembali, ${user.name}!', isError: false);
-
-      // 3. Masuk ke Dashboard dengan nama akun yang sebenarnya
       Navigator.pushAndRemoveUntil(
         context,
         MaterialPageRoute(
@@ -130,8 +154,7 @@ class _LoginPageState extends State<LoginPage> {
       );
     } else {
       _showNotification(
-        AuthService.lastErrorMessage ??
-            'Email/No HP atau kata sandi salah. Silakan periksa kembali atau daftar akun baru.',
+        AuthService.lastErrorMessage ?? 'Gagal masuk menggunakan Google.',
         isError: true,
       );
     }
@@ -431,6 +454,32 @@ class _LoginPageState extends State<LoginPage> {
                                       color: Colors.white,
                                     ),
                                   ),
+                          ),
+                        ),
+
+                        const SizedBox(height: 12),
+
+                        // Tombol Masuk dengan Google (Firebase Auth)
+                        SizedBox(
+                          width: double.infinity,
+                          height: 48,
+                          child: OutlinedButton.icon(
+                            onPressed: _isLoading ? null : _handleGoogleLogin,
+                            icon: const Icon(Icons.g_mobiledata, size: 28, color: Color(0xFF1B3E9E)),
+                            label: Text(
+                              'Masuk dengan Google',
+                              style: GoogleFonts.poppins(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: const Color(0xFF1B3E9E),
+                              ),
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              side: const BorderSide(color: Color(0xFF1B3E9E), width: 1.3),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(26),
+                              ),
+                            ),
                           ),
                         ),
 

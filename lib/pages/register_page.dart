@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../services/auth_service.dart';
+import 'dashboard_page.dart';
 import 'login_page.dart';
 import 'terms_conditions_page.dart';
 
@@ -135,6 +136,39 @@ class _RegisterPageState extends State<RegisterPage> {
       _showMessage(
         AuthService.lastErrorMessage ??
             'Email atau nomor HP sudah terdaftar. Silakan gunakan data lain atau langsung masuk.',
+      );
+    }
+  }
+
+  Future<void> _handleGoogleRegister() async {
+    if (_isLoading) return;
+    setState(() => _isLoading = true);
+
+    final user = await AuthService.signInWithGoogle();
+
+    if (!mounted) return;
+    setState(() => _isLoading = false);
+
+    if (user != null) {
+      UserSession.setSession(
+        name: user.name,
+        account: user.accountNumber,
+        balance: user.balance,
+      );
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(
+          builder: (context) => DashboardPage(
+            userName: user.name,
+            accountNumber: user.accountNumber,
+            balance: UserSession.formatRupiah(user.balance),
+          ),
+        ),
+        (route) => false,
+      );
+    } else {
+      _showMessage(
+        AuthService.lastErrorMessage ?? 'Pendaftaran dengan Google gagal.',
       );
     }
   }
@@ -435,6 +469,32 @@ class _RegisterPageState extends State<RegisterPage> {
                                   color: Colors.white,
                                 ),
                               ),
+                      ),
+                    ),
+
+                    const SizedBox(height: 12),
+
+                    // Tombol Daftar dengan Google (Firebase Auth)
+                    SizedBox(
+                      width: double.infinity,
+                      height: 48,
+                      child: OutlinedButton.icon(
+                        onPressed: _isLoading ? null : _handleGoogleRegister,
+                        icon: const Icon(Icons.g_mobiledata, size: 28, color: Color(0xFF1B4BD8)),
+                        label: Text(
+                          'Daftar dengan Google',
+                          style: GoogleFonts.poppins(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: const Color(0xFF1B4BD8),
+                          ),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          side: const BorderSide(color: Color(0xFF1B4BD8), width: 1.3),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(26),
+                          ),
+                        ),
                       ),
                     ),
 

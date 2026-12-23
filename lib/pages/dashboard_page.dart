@@ -12,6 +12,9 @@ import 'qris_page.dart';
 import 'pulsa_data_page.dart';
 import 'bpjs_program_page.dart';
 import 'prayer_time_page.dart';
+import 'nearby_mosque_page.dart';
+import 'shipment_page.dart';
+import 'topup_gateway_page.dart';
 import 'notification_page.dart';
 import '../services/auth_service.dart';
 
@@ -132,6 +135,81 @@ class _DashboardPageState extends State<DashboardPage> {
   // =========================================================================
   // NAVIGASI FITUR TRANSAKSI
   // =========================================================================
+
+  void _showMoreServicesSheet() {
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              "Layanan Lainnya LET'S PAY",
+              style: GoogleFonts.poppins(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: const Color(0xFF0D254C),
+              ),
+            ),
+            const SizedBox(height: 12),
+            ListTile(
+              leading: const CircleAvatar(
+                backgroundColor: Color(0xFFEAF0FF),
+                child: Icon(Icons.payment_rounded, color: Color(0xFF1B3E9E)),
+              ),
+              title: Text('Top Up Otomatis (Midtrans)', style: GoogleFonts.poppins(fontWeight: FontWeight.w600, fontSize: 14)),
+              subtitle: Text('Isi saldo via Payment Gateway resmi', style: GoogleFonts.poppins(fontSize: 12)),
+              onTap: () {
+                Navigator.pop(ctx);
+                _navigateToFeature('Top Up Otomatis', const TopupGatewayPage());
+              },
+            ),
+            ListTile(
+              leading: const CircleAvatar(
+                backgroundColor: Color(0xFFEAF0FF),
+                child: Icon(Icons.local_shipping_outlined, color: Color(0xFF1B3E9E)),
+              ),
+              title: Text('Layanan Ekspedisi', style: GoogleFonts.poppins(fontWeight: FontWeight.w600, fontSize: 14)),
+              subtitle: Text('Cek ongkir, buat pengiriman & lacak resi', style: GoogleFonts.poppins(fontSize: 12)),
+              onTap: () {
+                Navigator.pop(ctx);
+                _navigateToFeature('Ekspedisi', const ShipmentPage());
+              },
+            ),
+            ListTile(
+              leading: const CircleAvatar(
+                backgroundColor: Color(0xFFEAF0FF),
+                child: Icon(Icons.map_outlined, color: Color(0xFF1B3E9E)),
+              ),
+              title: Text('Peta & Masjid Terdekat', style: GoogleFonts.poppins(fontWeight: FontWeight.w600, fontSize: 14)),
+              subtitle: Text('Google Maps lokasi Anda & sekitar', style: GoogleFonts.poppins(fontSize: 12)),
+              onTap: () {
+                Navigator.pop(ctx);
+                _navigateToFeature('Peta Lokasi', const NearbyMosquePage());
+              },
+            ),
+            ListTile(
+              leading: const CircleAvatar(
+                backgroundColor: Color(0xFFEAF0FF),
+                child: Icon(Icons.access_time, color: Color(0xFF1B3E9E)),
+              ),
+              title: Text('Waktu Sholat', style: GoogleFonts.poppins(fontWeight: FontWeight.w600, fontSize: 14)),
+              subtitle: Text('Jadwal sholat harian', style: GoogleFonts.poppins(fontSize: 12)),
+              onTap: () {
+                Navigator.pop(ctx);
+                _navigateToFeature('Waktu Sholat', const PrayerTimePage());
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   void _navigateToFeature(String featureName, Widget? targetPage) {
     if (targetPage != null) {
@@ -492,18 +570,11 @@ class _DashboardPageState extends State<DashboardPage> {
                             ).then((_) => _refreshUserData());
                           },
                         ),
-                        // TOMBOL LAINNYA: Terhubung langsung ke PrayerTimePage (Waktu Sholat)
+                        // TOMBOL LAINNYA: Membuka menu layanan tambahan (Midtrans, Ekspedisi, Maps, Waktu Sholat)
                         _buildMenuButton(
                           icon: Icons.grid_view,
                           label: 'Lainnya',
-                          onTap: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) => const PrayerTimePage(),
-                              ),
-                            );
-                          },
+                          onTap: _showMoreServicesSheet,
                         ),
                       ],
                     ),

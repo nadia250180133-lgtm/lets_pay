@@ -4,9 +4,11 @@ import 'information_account_page.dart';
 import 'call_center_page.dart';
 import 'create_new_password_page.dart';
 import 'change_pin_page.dart';
+import 'face_registration_page.dart';
 import 'login_page.dart';
 import '../services/api_service.dart';
 import '../services/auth_service.dart' as app_auth;
+import '../services/face_storage_service.dart';
 import '../services/profile_storage_service.dart';
 
 // ========================================================
@@ -76,6 +78,8 @@ class ProfilePage extends StatefulWidget {
 
 class _ProfilePageState extends State<ProfilePage> {
   bool _isNotificationsEnabled = true;
+  bool _hasRegisteredFace = false;
+  app_auth.UserModel? _currentUser;
   String _displayName = UserSession.activeUser;
   String _displayEmail = '${UserSession.activeUser.toLowerCase()}@gmail.com';
 
@@ -88,8 +92,18 @@ class _ProfilePageState extends State<ProfilePage> {
   Future<void> _loadSettings() async {
     final settings = await SettingsService.loadSettings();
     final currentUser = await app_auth.AuthService.getCurrentUser();
+    final effectiveUser = currentUser ??
+        app_auth.UserModel(
+          name: AuthService.userName,
+          email: AuthService.email,
+          phone: AuthService.accountNumber,
+        );
+    final hasFace = await FaceStorageService.hasRegisteredFace(effectiveUser);
+    if (!mounted) return;
     setState(() {
       _isNotificationsEnabled = settings['notifications'] ?? true;
+      _currentUser = effectiveUser;
+      _hasRegisteredFace = hasFace;
       if (currentUser != null && currentUser.name.isNotEmpty) {
         _displayName = currentUser.name;
         _displayEmail = currentUser.email;
@@ -302,6 +316,51 @@ class _ProfilePageState extends State<ProfilePage> {
                               ),
                             ),
                           );
+                        },
+                      ),
+
+                      ProfileMenuItem(
+                        leftPadding: 40,
+                        icon: Icons.face_retouching_natural_rounded,
+                        title: _hasRegisteredFace ? 'Kelola Wajah (KYC)' : 'Daftarkan Wajah',
+                        iconSize: 22,
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: _hasRegisteredFace
+                                    ? const Color(0xFF22C55E).withValues(alpha: 0.25)
+                                    : Colors.white.withValues(alpha: 0.18),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                _hasRegisteredFace ? 'Aktif' : 'Belum',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            const Icon(Icons.arrow_forward_ios_rounded, color: Colors.white70, size: 18),
+                          ],
+                        ),
+                        onTap: () {
+                          final user = _currentUser ??
+                              app_auth.UserModel(
+                                name: _displayName,
+                                email: _displayEmail,
+                                phone: AuthService.accountNumber,
+                              );
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (context) => FaceRegistrationPage(user: user),
+                            ),
+                          ).then((_) => _loadSettings());
                         },
                       ),
                       const SizedBox(height: 12),

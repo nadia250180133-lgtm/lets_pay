@@ -1,6 +1,1 @@
-{
-  "firestore": {
-    "rules": "firestore.rules",
-    "indexes": "firestore.indexes.json"
-  }
-}
+{"firestore":{"rules":"firestore.rules","indexes":"firestore.indexes.json"},"flutter":{"platforms":{"dart":{"lib/firebase_options.dart":{"projectId":"letspay-e61f0","configurations":{"android":"1:499994768776:android:c834e3656cafef9438363d"}}},"android":{"default":{"projectId":"letspay-e61f0","appId":"1:499994768776:android:c834e3656cafef9438363d","fileOutput":"android/app/google-services.json"}}}}}

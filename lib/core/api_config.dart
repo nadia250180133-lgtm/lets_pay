@@ -27,6 +27,8 @@ class ApiConfig {
   static const String health = '/health';
   static const String register = '/auth/register';
   static const String login = '/auth/login';
+  static const String googleLogin = '/auth/google';
+  static const String fcmToken = '/auth/fcm-token';
   static const String logout = '/auth/logout';
   static const String me = '/auth/me';
   static const String profile = '/profile';
@@ -45,6 +47,15 @@ class ApiConfig {
   static const String pulsaData = '/transactions/pulsa-data';
   static const String pln = '/transactions/pln';
   static const String bpjs = '/transactions/bpjs';
+
+  // Payment Gateway (Midtrans)
+  static const String topupGateway = '/payments/topup/gateway';
+  static const String paymentStatus = '/payments/status';
+
+  // Expedition / Shipments (RajaOngkir)
+  static const String shipmentCities = '/shipments/cities';
+  static const String shipmentCost = '/shipments/cost';
+  static const String shipments = '/shipments';
 
   // Notifications
   static const String notifications = '/notifications';

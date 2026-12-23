@@ -1,4 +1,7 @@
+import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import '../services/auth_service.dart';
 import 'login_page.dart';
 
@@ -17,6 +20,9 @@ class _InformationAccountPageState extends State<InformationAccountPage> {
   final String _statusEmail = 'Terverifikasi';
   bool _hasPassword = false;
   bool _isPasswordHidden = true;
+  bool _isSecurityPasswordHidden = true;
+  String? _identityImagePath;
+  final ImagePicker _identityPicker = ImagePicker();
   bool _isLoading = true;
 
   @override
@@ -209,6 +215,29 @@ class _InformationAccountPageState extends State<InformationAccountPage> {
     nikCtrl.dispose();
     emailCtrl.dispose();
     phoneCtrl.dispose();
+  }
+
+  Future<void> _pickIdentityImage() async {
+    try {
+      final XFile? image = await _identityPicker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1200,
+        imageQuality: 85,
+      );
+      if (image != null && mounted) {
+        setState(() {
+          _identityImagePath = image.path;
+        });
+      }
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Tidak dapat memilih foto identitas saat ini.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
   @override
@@ -493,6 +522,195 @@ class _InformationAccountPageState extends State<InformationAccountPage> {
                                 ],
                               ),
                             ),
+                            const SizedBox(height: 20),
+
+                            // Card Identitas & Keamanan (NIK, Password, Foto Identitas)
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(20),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF2F0F9),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'Identitas & Keamanan',
+                                    style: TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.bold,
+                                      color: Color(0xFF0F1E36),
+                                    ),
+                                  ),
+                                  const Divider(
+                                      color: Color(0xFFD4D2E2), height: 24),
+                                  const Text(
+                                    'NIK',
+                                    style: TextStyle(
+                                        fontSize: 13, color: Color(0xFF7A7E8D)),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    _nik,
+                                    style: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.bold,
+                                      color: Color(0xFF0F1E36),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 16),
+                                  const Text(
+                                    'Password',
+                                    style: TextStyle(
+                                        fontSize: 13, color: Color(0xFF7A7E8D)),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Text(
+                                        _isSecurityPasswordHidden
+                                            ? '••••••••'
+                                            : 'Tersimpan (terlindungi)',
+                                        style: const TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w600,
+                                          color: Color(0xFF0F1E36),
+                                        ),
+                                      ),
+                                      IconButton(
+                                        padding: EdgeInsets.zero,
+                                        constraints: const BoxConstraints(),
+                                        icon: Icon(
+                                          _isSecurityPasswordHidden
+                                              ? Icons.visibility_off_outlined
+                                              : Icons.visibility_outlined,
+                                          size: 20,
+                                          color: const Color(0xFF7A7E8D),
+                                        ),
+                                        onPressed: () {
+                                          setState(() {
+                                            _isSecurityPasswordHidden =
+                                                !_isSecurityPasswordHidden;
+                                          });
+                                        },
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 16),
+                                  const Text(
+                                    'Foto Identitas',
+                                    style: TextStyle(
+                                        fontSize: 13, color: Color(0xFF7A7E8D)),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  GestureDetector(
+                                    onTap: _pickIdentityImage,
+                                    child: AspectRatio(
+                                      aspectRatio: 16 / 9,
+                                      child: CustomPaint(
+                                        painter: _DashedBorderPainter(
+                                          color: const Color(0xFFB8BBC8),
+                                          borderRadius: 14,
+                                        ),
+                                        child: ClipRRect(
+                                          borderRadius:
+                                              BorderRadius.circular(14),
+                                          child: _identityImagePath != null &&
+                                                  !kIsWeb &&
+                                                  File(_identityImagePath!)
+                                                      .existsSync()
+                                              ? Stack(
+                                                  fit: StackFit.expand,
+                                                  children: [
+                                                    Image.file(
+                                                      File(_identityImagePath!),
+                                                      fit: BoxFit.cover,
+                                                    ),
+                                                    Positioned(
+                                                      right: 10,
+                                                      bottom: 10,
+                                                      child: Container(
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .symmetric(
+                                                          horizontal: 10,
+                                                          vertical: 6,
+                                                        ),
+                                                        decoration:
+                                                            BoxDecoration(
+                                                          color: Colors.black
+                                                              .withValues(
+                                                                  alpha: 0.55),
+                                                          borderRadius:
+                                                              BorderRadius
+                                                                  .circular(10),
+                                                        ),
+                                                        child: const Row(
+                                                          mainAxisSize:
+                                                              MainAxisSize.min,
+                                                          children: [
+                                                            Icon(
+                                                              Icons
+                                                                  .camera_alt_outlined,
+                                                              color:
+                                                                  Colors.white,
+                                                              size: 16,
+                                                            ),
+                                                            SizedBox(width: 4),
+                                                            Text(
+                                                              'Ganti',
+                                                              style: TextStyle(
+                                                                color: Colors
+                                                                    .white,
+                                                                fontSize: 12,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w600,
+                                                              ),
+                                                            ),
+                                                          ],
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                )
+                                              : Container(
+                                                  color: Colors.white
+                                                      .withValues(alpha: 0.65),
+                                                  child: const Column(
+                                                    mainAxisAlignment:
+                                                        MainAxisAlignment
+                                                            .center,
+                                                    children: [
+                                                      Icon(
+                                                        Icons
+                                                            .camera_alt_outlined,
+                                                        size: 32,
+                                                        color:
+                                                            Color(0xFF7A7E8D),
+                                                      ),
+                                                      SizedBox(height: 6),
+                                                      Text(
+                                                        'Ketuk untuk unggah foto identitas',
+                                                        style: TextStyle(
+                                                          fontSize: 12,
+                                                          color:
+                                                              Color(0xFF7A7E8D),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                             const SizedBox(height: 30),
                           ],
                         ),
@@ -504,4 +722,43 @@ class _InformationAccountPageState extends State<InformationAccountPage> {
       ),
     );
   }
+}
+
+class _DashedBorderPainter extends CustomPainter {
+  final Color color;
+  final double borderRadius;
+
+  const _DashedBorderPainter({
+    required this.color,
+    this.borderRadius = 14,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1.4
+      ..style = PaintingStyle.stroke;
+
+    final rrect = RRect.fromRectAndRadius(
+      Offset.zero & size,
+      Radius.circular(borderRadius),
+    );
+    final path = Path()..addRRect(rrect);
+
+    const dashWidth = 6.0;
+    const dashSpace = 4.0;
+    for (final metric in path.computeMetrics()) {
+      double distance = 0.0;
+      while (distance < metric.length) {
+        final next = (distance + dashWidth).clamp(0.0, metric.length);
+        canvas.drawPath(metric.extractPath(distance, next), paint);
+        distance += dashWidth + dashSpace;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DashedBorderPainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.borderRadius != borderRadius;
 }

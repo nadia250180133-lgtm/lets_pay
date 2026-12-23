@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 class NearbyMosquePage extends StatefulWidget {
   const NearbyMosquePage({super.key});
@@ -10,32 +12,45 @@ class NearbyMosquePage extends StatefulWidget {
 class _NearbyMosquePageState extends State<NearbyMosquePage> {
   final TextEditingController _searchController = TextEditingController();
 
-  // 5 Data Masjid di sekitar Muara Satu, Lhokseumawe (sesuai spesifikasi)
+  GoogleMapController? _mapController;
+  LatLng _currentCenter = const LatLng(5.2028, 97.0631);
+
+  // 5 Data Masjid di sekitar Muara Satu, Lhokseumawe (dengan koordinat Google Maps)
   final List<Map<String, String>> _allMosques = [
     {
       'name': 'Masjid Al-Munawarah',
       'address': 'Gp, Blang Pulo',
       'distance': '350 m',
+      'lat': '5.2028',
+      'lng': '97.0631',
     },
     {
       'name': 'Mushalla Kampus Bukit Indah-Universitas Malikussaleh',
       'address': 'Gp, Blang Pulo',
       'distance': '600 m',
+      'lat': '5.2005',
+      'lng': '97.0615',
     },
     {
       'name': 'Meunasah cot meuturab',
       'address': '6387+92X, Blang Pulo',
       'distance': '850 m',
+      'lat': '5.2042',
+      'lng': '97.0650',
     },
     {
       'name': 'Musala Dusun C',
       'address': '6395+4CB, Bathupat Timur',
       'distance': '1.2 km',
+      'lat': '5.2101',
+      'lng': '97.0580',
     },
     {
       'name': 'Masjid Al-Hikmah Komplek Arun',
       'address': 'Batuphat Barat, Muara Satu, Lhokseumawe',
       'distance': '1.5 km',
+      'lat': '5.2145',
+      'lng': '97.0512',
     },
   ];
 
@@ -46,6 +61,36 @@ class _NearbyMosquePageState extends State<NearbyMosquePage> {
     super.initState();
     _filteredMosques = _allMosques;
     _searchController.addListener(_onSearchChanged);
+    _initUserLocation();
+  }
+
+  Future<void> _initUserLocation() async {
+    try {
+      LocationPermission perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied) {
+        perm = await Geolocator.requestPermission();
+      }
+      if (perm == LocationPermission.always || perm == LocationPermission.whileInUse) {
+        final pos = await Geolocator.getCurrentPosition();
+        if (!mounted) return;
+        setState(() {
+          _currentCenter = LatLng(pos.latitude, pos.longitude);
+        });
+        _mapController?.animateCamera(CameraUpdate.newLatLng(_currentCenter));
+      }
+    } catch (_) {}
+  }
+
+  Set<Marker> _buildMarkers() {
+    return _filteredMosques.map((m) {
+      final lat = double.tryParse(m['lat'] ?? '') ?? 5.2028;
+      final lng = double.tryParse(m['lng'] ?? '') ?? 97.0631;
+      return Marker(
+        markerId: MarkerId(m['name'] ?? ''),
+        position: LatLng(lat, lng),
+        infoWindow: InfoWindow(title: m['name'], snippet: m['address']),
+      );
+    }).toSet();
   }
 
   void _onSearchChanged() {
@@ -211,7 +256,26 @@ class _NearbyMosquePageState extends State<NearbyMosquePage> {
                   ),
                 ),
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 16),
+
+              // Google Maps Interaktif
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(18),
+                  child: SizedBox(
+                    height: 190,
+                    child: GoogleMap(
+                      initialCameraPosition: CameraPosition(target: _currentCenter, zoom: 14),
+                      onMapCreated: (c) => _mapController = c,
+                      myLocationEnabled: true,
+                      myLocationButtonEnabled: true,
+                      markers: _buildMarkers(),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
 
               // Teks Jumlah Masjid
               Padding(

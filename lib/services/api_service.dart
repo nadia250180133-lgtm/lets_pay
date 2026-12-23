@@ -522,4 +522,137 @@ class ApiService {
   static Future<ApiResponse> markNotificationRead(String id) {
     return _request('PATCH', '${ApiConfig.notifications}/$id/read', withAuth: true);
   }
+
+  // ---- FIREBASE GOOGLE & FCM SYNC ----
+  static Future<ApiResponse> googleLogin({
+    required String email,
+    required String name,
+    required String firebaseUid,
+    String? fcmToken,
+  }) {
+    return _request(
+      'POST',
+      ApiConfig.googleLogin,
+      body: {
+        'email': email,
+        'name': name,
+        'firebaseUid': firebaseUid,
+        if (fcmToken != null && fcmToken.isNotEmpty) 'fcmToken': fcmToken,
+      },
+    );
+  }
+
+  static Future<ApiResponse> syncFcmToken({
+    required String fcmToken,
+    String? firebaseUid,
+  }) {
+    return _request(
+      'POST',
+      ApiConfig.fcmToken,
+      withAuth: true,
+      body: {
+        'fcmToken': fcmToken,
+        if (firebaseUid != null && firebaseUid.isNotEmpty) 'firebaseUid': firebaseUid,
+      },
+    );
+  }
+
+  // ---- PAYMENT GATEWAY (MIDTRANS) ----
+  static Future<ApiResponse> createTopupGateway({
+    required double amount,
+    String channel = 'midtrans_snap',
+  }) {
+    return _request(
+      'POST',
+      ApiConfig.topupGateway,
+      withAuth: true,
+      body: {
+        'amount': amount,
+        'channel': channel,
+      },
+    );
+  }
+
+  static Future<ApiResponse> checkPaymentStatus(String orderId) {
+    return _request(
+      'GET',
+      '${ApiConfig.paymentStatus}/$orderId',
+      withAuth: true,
+    );
+  }
+
+  // ---- EXPEDITION / SHIPMENTS (RAJAONGKIR) ----
+  static Future<ApiResponse> fetchShipmentCities() {
+    return _request('GET', ApiConfig.shipmentCities, withAuth: true);
+  }
+
+  static Future<ApiResponse> calculateShippingCost({
+    required String originCityId,
+    required String destinationCityId,
+    required int weightGrams,
+    required String courier,
+  }) {
+    return _request(
+      'POST',
+      ApiConfig.shipmentCost,
+      withAuth: true,
+      body: {
+        'originCityId': originCityId,
+        'destinationCityId': destinationCityId,
+        'weightGrams': weightGrams,
+        'courier': courier,
+      },
+    );
+  }
+
+  static Future<ApiResponse> fetchShipments() {
+    return _request('GET', ApiConfig.shipments, withAuth: true);
+  }
+
+  static Future<ApiResponse> createShipment({
+    required String courier,
+    required String service,
+    required String originCity,
+    required String destinationCity,
+    required String destinationAddress,
+    double? destinationLat,
+    double? destinationLng,
+    required String recipientName,
+    required String recipientPhone,
+    required String itemDescription,
+    required int weightGrams,
+    required double shippingCost,
+    String? estimatedDays,
+    required String pin,
+  }) {
+    return _request(
+      'POST',
+      ApiConfig.shipments,
+      withAuth: true,
+      body: {
+        'courier': courier,
+        'service': service,
+        'originCity': originCity,
+        'destinationCity': destinationCity,
+        'destinationAddress': destinationAddress,
+        if (destinationLat != null) 'destinationLat': destinationLat,
+        if (destinationLng != null) 'destinationLng': destinationLng,
+        'recipientName': recipientName,
+        'recipientPhone': recipientPhone,
+        'itemDescription': itemDescription,
+        'weightGrams': weightGrams,
+        'shippingCost': shippingCost,
+        if (estimatedDays != null) 'estimatedDays': estimatedDays,
+        'pin': pin,
+      },
+    );
+  }
+
+  static Future<ApiResponse> trackShipment(String trackingNumber) {
+    return _request(
+      'GET',
+      '${ApiConfig.shipments}/$trackingNumber/track',
+      withAuth: true,
+    );
+  }
 }
